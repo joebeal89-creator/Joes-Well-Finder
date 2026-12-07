@@ -88,7 +88,7 @@ D.forEach((d,i)=>{const k=Math.floor(d[0]/0.05)+','+Math.floor(d[1]/0.05);(G[k]=
 $('#go').disabled=true;$('#demo').disabled=true;$('#cov').textContent='Loading well data…';
 Promise.all(['wells_1.json','wells_2.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw new Error(f);return r.json()}))).then(([a,b])=>{D=a.concat(b);initData();$('#go').disabled=false;$('#demo').disabled=false}).catch(e=>{$('#cov').textContent='Could not load well data ('+e.message+'). Check your connection and reload.'});
 const st={lat:null,lon:null,acc:null,head:null,pitch:0,R:1,mode:'ar',demo:false,near:[]};
-const HFOV=62,VFOV=48;
+let HFOV=48,VFOV=62;function setFov(){const land=innerWidth>innerHeight;HFOV=land?62:48;VFOV=land?48:62}setFov();addEventListener('resize',setFov);
 const toRad=x=>x*Math.PI/180,toDeg=x=>x*180/Math.PI;
 function distMi(a,b,c,d){const R=3958.8,dl=toRad(c-a),dn=toRad(d-b);const h=Math.sin(dl/2)**2+Math.cos(toRad(a))*Math.cos(toRad(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 function bearing(a,b,c,d){const y=Math.sin(toRad(d-b))*Math.cos(toRad(c)),x=Math.cos(toRad(a))*Math.sin(toRad(c))-Math.sin(toRad(a))*Math.cos(toRad(c))*Math.cos(toRad(d-b));return (toDeg(Math.atan2(y,x))+360)%360}
@@ -106,7 +106,7 @@ function frame(){requestAnimationFrame(frame);const now=performance.now();if(now
  if(st.head==null){const dn=['N','NE','E','SE','S','SW','W','NW'];tags.innerHTML='<div class="nolist"><b>No compass heading yet</b><span>Tap Enable compass, or walk a few steps. Nearest wells:</span>'+st.near.slice(0,12).map(n=>{const d=D[n.ix];return '<div class="tag2" data-i="'+n.ix+'"><b>'+esc(d[2])+' #'+esc(d[3])+'</b> · '+fmt(n.m,2)+' mi '+dn[Math.round(n.b/45)%8]+'<br><span>'+esc(d[4])+' · '+esc(ipText(d))+'</span></div>'}).join('')+'</div>';return}
  for(const n of st.near.slice(0,40)){let rel=((n.b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2){rel<0?L++:Rr++;continue}
   const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);const horizon=H/2+(st.pitch)*(H/VFOV);let y=horizon-20-Math.min(1,n.m/st.R)*H*0.28;
-  const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
+  y=Math.max(110,Math.min(innerHeight-90,y));const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
   const sc=Math.max(.72,1-n.m/st.R*0.3);
   html+='<div class="tag'+(d[13]?' gas':'')+'" data-i="'+n.ix+'" style="left:'+x.toFixed(0)+'px;top:'+y.toFixed(0)+'px;transform:translate(-50%,-100%) scale('+sc.toFixed(2)+')"><b>'+esc(d[2])+' #'+esc(d[3])+'</b><span>'+esc(d[4])+'</span><i>'+esc(ipText(d))+'</i><span>'+fmt(n.m,2)+' mi · '+esc(d[8])+'</span></div>'}
  tags.innerHTML=html;$('#edgeL').hidden=!L;$('#edgeL').textContent='◀ '+L;$('#edgeR').hidden=!Rr;$('#edgeR').textContent=Rr+' ▶'}
@@ -141,8 +141,14 @@ async function startSensors(motionP){
  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('#cam').srcObject=s}catch(e){msg('Camera unavailable — showing tags without video. ('+e.name+')',5000)}
  if('geolocation' in navigator)navigator.geolocation.watchPosition(p=>{st.lat=p.coords.latitude;st.lon=p.coords.longitude;st.acc=p.coords.accuracy;if(!st.compass&&p.coords.heading!=null&&!isNaN(p.coords.heading)&&(p.coords.speed||0)>0.7){st.head=p.coords.heading;st.headSrc='GPS travel direction'}$('#gps').textContent='GPS ±'+Math.round(st.acc)+' m';lastNear=0},e=>{$('#gps').textContent='GPS: '+e.message},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
  let gotAbs=false;
- const onOri=(e,abs)=>{let h=null;if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;else if((abs||e.absolute)&&e.alpha!=null)h=(360-e.alpha)%360;if(h==null)return;
-  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(h+so+360)%360;st.compass=true;st.headSrc='compass';st.head=st.head==null?h:smooth(st.head,h);if(e.beta!=null)st.pitch=(e.beta-90)*0.9};
+ // Camera (back) direction from device angles: works in portrait and landscape.
+ const camVec=(a,b,g)=>{a=toRad(a);b=toRad(b);g=toRad(g);const x=-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g)),y=-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g)),z=-(Math.cos(b)*Math.cos(g));return [x,y,z]};
+ const onOri=(e,abs)=>{if(e.beta==null||e.gamma==null)return;
+  const elev=toDeg(Math.asin(Math.max(-1,Math.min(1,camVec(e.alpha||0,e.beta,e.gamma)[2]))));st.pitch=elev;
+  let h=null;
+  if(e.webkitCompassHeading!=null){const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(e.webkitCompassHeading+so+360)%360}
+  else if((abs||e.absolute)&&e.alpha!=null){const v=camVec(e.alpha,e.beta,e.gamma);if(Math.hypot(v[0],v[1])>0.15)h=(toDeg(Math.atan2(v[0],v[1]))+360)%360}
+  if(h==null)return;st.compass=true;st.headSrc='compass';st.head=st.head==null?h:smooth(st.head,h)};
  addEventListener('deviceorientationabsolute',e=>{gotAbs=true;onOri(e,true)});
  addEventListener('deviceorientation',e=>{if(!gotAbs)onOri(e,false)});
  setTimeout(()=>{if(st.head==null)msg('No compass reading yet. Move the phone in a figure-8 to calibrate.',5000)},4000)}
