@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0f11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Well Finder AR</title>
+<style>
+/* VOICE: field instrument — terse, legible in sun
+   IDEA: a surveyor's sighting scope with tags pinned to the horizon
+   PICTURE: live camera, well tags floating at their true bearing, compass strip on top
+   COLOUR and TYPE: black glass, white text, safety orange accent; system UI font
+   LAYOUT: full-screen camera; top compass strip; bottom control bar; tap tag → sheet */
+:root{--ink:#f4f6f8;--glass:rgba(13,15,17,.78);--acc:#ff7a1a;--line:rgba(255,255,255,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#1b1f23}
+#tags{position:fixed;inset:0;pointer-events:none}
+.tag{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;background:var(--glass);border:1.5px solid var(--line);border-left:4px solid var(--acc);border-radius:8px;padding:5px 9px;white-space:nowrap;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.tag b{display:block;font-size:14px}.tag span{display:block;font-size:12px;opacity:.85}.tag i{font-style:normal;color:var(--acc);font-weight:700;font-size:13px}
+.tag::after{content:"";position:absolute;left:50%;bottom:-10px;width:2px;height:10px;background:var(--acc)}
+.tag.gas{border-left-color:#4fc3f7}.tag.gas::after{background:#4fc3f7}
+#top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 6px) 10px 6px;background:linear-gradient(#000c,#0000)}
+#strip{height:28px;position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
+#strip span{position:absolute;top:4px;transform:translateX(-50%);font:600 13px system-ui}
+#strip:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--acc)}
+#stat{display:flex;justify-content:space-between;gap:8px;font-size:12px;opacity:.9;margin-top:4px}
+#edgeL,#edgeR{position:fixed;top:50%;font:700 13px system-ui;background:var(--glass);padding:6px 8px;border-radius:6px}
+#edgeL{left:6px}#edgeR{right:6px}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom) + 10px);background:linear-gradient(#0000,#000d);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{font:600 15px system-ui;min-height:44px;padding:0 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--glass);color:var(--ink)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#111}
+#rad{flex:1;min-width:120px;display:flex;align-items:center;gap:8px;font-size:13px}
+#rad input{flex:1;accent-color:var(--acc)}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 35%,#2a2f35,#0d0f11);padding:24px;text-align:center}
+#start h1{font-size:30px;line-height:1.1;margin:0 0 10px}#start p{max-width:34ch;margin:0 auto 18px;opacity:.85}
+#start .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:#121518;border-top:3px solid var(--acc);border-radius:16px 16px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);transform:translateY(105%);transition:transform .25s}
+#sheet.on{transform:none}
+#sheet h2{margin:0 0 2px;font-size:20px}#sheet .sub{opacity:.75;margin-bottom:10px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 12px}dt{opacity:.65}dd{margin:0;font-variant-numeric:tabular-nums}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:#23292f;color:var(--ink);text-decoration:none;font-weight:600}
+.links a.pri{background:var(--acc);color:#111}
+.hist{border-top:1px solid var(--line);padding-top:8px;margin-top:6px;font-size:13px}.hist div{padding:6px 0;border-bottom:1px solid var(--line)}
+#map{position:fixed;inset:0;background:#0d0f11;display:none}#map canvas{width:100%;height:100%}
+#msg{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--glass);padding:12px 16px;border-radius:10px;display:none;text-align:center;max-width:86vw}
+.note{font-size:12px;opacity:.65;margin-top:12px}
+@media (prefers-reduced-motion:reduce){#sheet{transition:none}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<div id="map"><canvas id="mc"></canvas></div>
+<div id="tags"></div>
+<div id="edgeL" hidden></div><div id="edgeR" hidden></div>
+<div id="top"><div id="strip"></div><div id="stat"><span id="gps">GPS: waiting</span><span id="hd">Heading: —</span><span id="cnt"></span></div></div>
+<div id="bar">
+ <div id="rad"><span>Range</span><input id="r" type="range" min="0.25" max="5" step="0.25" value="1"><span id="rv">1 mi</span></div>
+ <button id="mode" type="button">Map view</button>
+</div>
+<div id="msg"></div>
+<div id="sheet" role="dialog" aria-modal="true"><div id="sb"></div><button type="button" id="close" style="width:100%;margin-top:8px">Close</button></div>
+<section id="start">
+ <div>
+  <h1>Well Finder AR</h1>
+  <p>Point your phone at the horizon. Completion wells within range float at their real direction with lease, operator and IP. Tap one for the full record.</p>
+  <div class="row"><button class="pri" id="go" type="button">Start camera &amp; GPS</button><button id="demo" type="button">Demo (no GPS)</button></div>
+  <p class="note" id="cov"></p>
+  <p class="note">Allow camera, location and motion when asked. Positions use phone GPS (±5–15 m) and compass (±10–20°), so tags are approximate. Hold the phone upright, away from vehicles and metal.</p>
+ </div>
+</section>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n,d=0)=>n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:d});
+let D=[]; // [lat,lon,lease,wn,op,oil,gas,wat,pz,cd,tvd,api,t,isGas,county,field,purpose,pt0,pt1,grav,testDate]
+const byApi={},G={};
+function initData(){$('#cov').textContent=fmt(D.length)+' completion reports loaded from '+new Set(D.map(d=>d[14])).size+' counties. Works offline once loaded.';
+D.forEach((d,i)=>{(byApi[d[11]]=byApi[d[11]]||[]).push(i)});
+// grid index (0.05 deg)
+D.forEach((d,i)=>{const k=Math.floor(d[0]/0.05)+','+Math.floor(d[1]/0.05);(G[k]=G[k]||[]).push(i)});}
+$('#go').disabled=true;$('#demo').disabled=true;$('#cov').textContent='Loading well data…';
+Promise.all(['wells_1.json','wells_2.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw new Error(f);return r.json()}))).then(([a,b])=>{D=a.concat(b);initData();$('#go').disabled=false;$('#demo').disabled=false}).catch(e=>{$('#cov').textContent='Could not load well data ('+e.message+'). Check your connection and reload.'});
+const st={lat:null,lon:null,acc:null,head:null,pitch:0,R:1,mode:'ar',demo:false,near:[]};
+const HFOV=62,VFOV=48;
+const toRad=x=>x*Math.PI/180,toDeg=x=>x*180/Math.PI;
+function distMi(a,b,c,d){const R=3958.8,dl=toRad(c-a),dn=toRad(d-b);const h=Math.sin(dl/2)**2+Math.cos(toRad(a))*Math.cos(toRad(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function bearing(a,b,c,d){const y=Math.sin(toRad(d-b))*Math.cos(toRad(c)),x=Math.cos(toRad(a))*Math.sin(toRad(c))-Math.sin(toRad(a))*Math.cos(toRad(c))*Math.cos(toRad(d-b));return (toDeg(Math.atan2(y,x))+360)%360}
+function ipText(d){const p=[];if(d[5]!=null)p.push(fmt(d[5],1)+' BO');if(d[6]!=null&&d[6]>0)p.push(fmt(d[6])+' MCF');if(d[7]!=null)p.push(fmt(d[7],1)+' BW');return p.join(' · ')||'No IP test'}
+function nearby(){if(st.lat==null)return[];const span=Math.ceil(st.R/3.4)+1,ki=Math.floor(st.lat/0.05),kj=Math.floor(st.lon/0.05),out=[],seen=new Set();
+ for(let i=ki-span;i<=ki+span;i++)for(let j=kj-span;j<=kj+span;j++)(G[i+','+j]||[]).forEach(ix=>{const d=D[ix];const m=distMi(st.lat,st.lon,d[0],d[1]);if(m<=st.R){const key=d[11]||ix;
+   const prev=out.find(o=>o.key===key);if(prev){if(String(d[9]).slice(-4)>String(D[prev.ix][9]).slice(-4))Object.assign(prev,{ix});return}out.push({ix,key,m,b:bearing(st.lat,st.lon,d[0],d[1])})}});
+ return out.sort((a,b)=>a.m-b.m).slice(0,60)}
+let lastNear=0;
+function frame(){requestAnimationFrame(frame);const now=performance.now();if(now-lastNear>1000){st.near=nearby();lastNear=now;$('#cnt').textContent=st.near.length+' wells in '+st.R+' mi'}
+ if(st.mode==='map'){drawMap();return}
+ const W=innerWidth,H=innerHeight,tags=$('#tags');let html='',L=0,Rr=0;const placed=[];
+ strip(W);
+ if(st.head==null){tags.innerHTML='';return}
+ for(const n of st.near.slice(0,40)){let rel=((n.b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2){rel<0?L++:Rr++;continue}
+  const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);const horizon=H/2+(st.pitch)*(H/VFOV);let y=horizon-20-Math.min(1,n.m/st.R)*H*0.28;
+  const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
+  const sc=Math.max(.72,1-n.m/st.R*0.3);
+  html+='<div class="tag'+(d[13]?' gas':'')+'" data-i="'+n.ix+'" style="left:'+x.toFixed(0)+'px;top:'+y.toFixed(0)+'px;transform:translate(-50%,-100%) scale('+sc.toFixed(2)+')"><b>'+esc(d[2])+' #'+esc(d[3])+'</b><span>'+esc(d[4])+'</span><i>'+esc(ipText(d))+'</i><span>'+fmt(n.m,2)+' mi · '+esc(d[8])+'</span></div>'}
+ tags.innerHTML=html;$('#edgeL').hidden=!L;$('#edgeL').textContent='◀ '+L;$('#edgeR').hidden=!Rr;$('#edgeR').textContent=Rr+' ▶'}
+function strip(W){const s=$('#strip');if(st.head==null){s.innerHTML='';return}let h='';const dirs={0:'N',45:'NE',90:'E',135:'SE',180:'S',225:'SW',270:'W',315:'NW'};
+ for(let a=0;a<360;a+=15){let rel=((a-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2+10)continue;const x=W/2+rel/(HFOV/2)*(W/2)-10;h+='<span style="left:'+x+'px;'+(dirs[a]?'color:#ff7a1a':'opacity:.6')+'">'+(dirs[a]||a)+'</span>'}
+ s.innerHTML=h;$('#hd').textContent='Heading: '+Math.round(st.head)+'°'+(st.demo?' (demo)':'')}
+function drawMap(){const c=$('#mc'),W=c.width=innerWidth*devicePixelRatio,H=c.height=innerHeight*devicePixelRatio,x=c.getContext('2d');x.fillStyle='#0d0f11';x.fillRect(0,0,W,H);
+ const cx=W/2,cy=H/2,rad=Math.min(W,H)*0.42;x.strokeStyle='#ffffff30';x.lineWidth=devicePixelRatio;for(let k=1;k<=4;k++){x.beginPath();x.arc(cx,cy,rad*k/4,0,7);x.stroke()}
+ x.fillStyle='#fff';x.font=(12*devicePixelRatio)+'px system-ui';x.fillText(st.R+' mi',cx+4,cy-rad-4);x.fillText('N',cx-4,cy-rad-18*devicePixelRatio);
+ const hv=st.head??0;x.strokeStyle='#ff7a1a';x.lineWidth=3*devicePixelRatio;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.sin(toRad(hv))*rad*0.3,cy-Math.cos(toRad(hv))*rad*0.3);x.stroke();
+ window._mp=[];for(const n of st.near){const r=n.m/st.R*rad;const px=cx+Math.sin(toRad(n.b))*r,py=cy-Math.cos(toRad(n.b))*r;const d=D[n.ix];x.fillStyle=d[13]?'#4fc3f7':'#ff7a1a';x.beginPath();x.arc(px,py,6*devicePixelRatio,0,7);x.fill();
+  window._mp.push([px/devicePixelRatio,py/devicePixelRatio,n.ix]);if(st.near.length<25){x.fillStyle='#fff';x.fillText(d[2]+' #'+d[3],px+9*devicePixelRatio,py+4*devicePixelRatio)}}
+ x.fillStyle='#fff';x.beginPath();x.arc(cx,cy,5*devicePixelRatio,0,7);x.fill()}
+function show(ix){const d=D[ix];const n=st.near.find(o=>o.ix===ix);const all=(byApi[d[11]]||[ix]).map(i=>D[i]);
+ const form='https://webapps.rrc.texas.gov/CMPL/viewPdfReportFormAction.do?method='+(d[13]?'cmplG1FormPdf':'cmplW2FormPdf')+'&packetSummaryId='+encodeURIComponent(d[12]);
+ const dir='https://www.google.com/maps/dir/?api=1&destination='+d[0]+','+d[1];
+ $('#sb').innerHTML='<h2>'+esc(d[2])+' #'+esc(d[3])+'</h2><div class="sub">'+esc(d[4])+' · '+esc(d[14])+' County'+(n?' · '+fmt(n.m,2)+' mi':'')+'</div>'+
+ '<dl><dt>API</dt><dd>'+esc(d[11])+'</dd><dt>Field</dt><dd>'+esc(d[15]||'—')+'</dd><dt>Pay zone</dt><dd>'+esc(d[8])+'</dd><dt>Perforations</dt><dd>'+(d[17]?fmt(d[17])+'–'+fmt(d[18])+' ft':'—')+'</dd>'+
+ '<dt>IP</dt><dd>'+esc(ipText(d))+'</dd><dt>Oil gravity</dt><dd>'+(d[19]!=null?fmt(d[19],1)+'° API':'—')+'</dd><dt>Total depth</dt><dd>'+fmt(d[10])+' ft TVD</dd><dt>Completed</dt><dd>'+esc(d[9]||'—')+'</dd><dt>IP test</dt><dd>'+esc(d[20]||'—')+'</dd><dt>Filing</dt><dd>'+esc(d[16]||'—')+'</dd><dt>Lat / long</dt><dd>'+d[0].toFixed(5)+', '+d[1].toFixed(5)+'</dd></dl>'+
+ '<div class="links"><a class="pri" href="'+form+'" target="_blank" rel="noopener">Open '+(d[13]?'G-1':'W-2')+' form (RRC)</a><a href="'+dir+'" target="_blank" rel="noopener">Directions</a><a href="https://webapps2.rrc.texas.gov/EWA/wellboreQueryAction.do" target="_blank" rel="noopener">RRC well records</a></div>'+
+ (all.length>1?'<div class="hist"><b>All '+all.length+' completion reports on this API</b>'+all.map(a=>'<div>'+esc(a[9]||'')+' · '+esc(a[16]||'')+' · '+esc(a[8])+' · '+esc(ipText(a))+' · <a style="color:#ff7a1a" target="_blank" rel="noopener" href="https://webapps.rrc.texas.gov/CMPL/viewPdfReportFormAction.do?method='+(a[13]?'cmplG1FormPdf':'cmplW2FormPdf')+'&packetSummaryId='+encodeURIComponent(a[12])+'">form</a></div>').join('')+'</div>':'')+
+ '<p class="note">For the RRC well records, search API '+esc(d[11])+' on the page that opens.</p>';
+ $('#sheet').classList.add('on')}
+$('#tags').addEventListener('click',e=>{const t=e.target.closest('.tag');if(t)show(+t.dataset.i)});
+$('#mc').addEventListener('click',e=>{const p=(window._mp||[]).map(m=>[Math.hypot(m[0]-e.clientX,m[1]-e.clientY),m[2]]).sort((a,b)=>a[0]-b[0])[0];if(p&&p[0]<24)show(p[1])});
+$('#close').addEventListener('click',()=>$('#sheet').classList.remove('on'));
+$('#r').addEventListener('input',e=>{st.R=+e.target.value;$('#rv').textContent=st.R+' mi';lastNear=0});
+$('#mode').addEventListener('click',()=>{st.mode=st.mode==='ar'?'map':'ar';$('#map').style.display=st.mode==='map'?'block':'none';$('#tags').style.display=st.mode==='map'?'none':'block';$('#mode').textContent=st.mode==='map'?'Camera view':'Map view'});
+function msg(t,ms=3500){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.display='none',ms)}
+async function startSensors(){
+ try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('#cam').srcObject=s}catch(e){msg('Camera unavailable — showing tags without video. ('+e.name+')',5000)}
+ if('geolocation' in navigator)navigator.geolocation.watchPosition(p=>{st.lat=p.coords.latitude;st.lon=p.coords.longitude;st.acc=p.coords.accuracy;$('#gps').textContent='GPS ±'+Math.round(st.acc)+' m';lastNear=0},e=>{$('#gps').textContent='GPS: '+e.message},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
+ try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')msg('Motion permission denied — compass off.')}}catch(e){}
+ let gotAbs=false;
+ const onOri=(e,abs)=>{let h=null;if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;else if((abs||e.absolute)&&e.alpha!=null)h=(360-e.alpha)%360;if(h==null)return;
+  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(h+so+360)%360;st.head=st.head==null?h:smooth(st.head,h);if(e.beta!=null)st.pitch=(e.beta-90)*0.9};
+ addEventListener('deviceorientationabsolute',e=>{gotAbs=true;onOri(e,true)});
+ addEventListener('deviceorientation',e=>{if(!gotAbs)onOri(e,false)});
+ setTimeout(()=>{if(st.head==null)msg('No compass reading yet. Move the phone in a figure-8 to calibrate.',5000)},4000)}
+function smooth(a,b){let d=((b-a+540)%360)-180;return (a+d*0.25+360)%360}
+$('#go').addEventListener('click',async()=>{$('#start').remove();await startSensors();frame()});
+$('#demo').addEventListener('click',()=>{$('#start').remove();st.demo=true;const d=D[Math.floor(D.length/2)];st.lat=d[0]+0.004;st.lon=d[1]-0.006;st.head=110;$('#gps').textContent='Demo location';
+ let drag=null;addEventListener('pointerdown',e=>{if(!e.target.closest('.tag,#bar,#sheet'))drag=e.clientX});addEventListener('pointermove',e=>{if(drag!=null){st.head=(st.head-(e.clientX-drag)*0.15+360)%360;drag=e.clientX}});addEventListener('pointerup',()=>drag=null);
+ msg('Demo: drag sideways to turn.',3000);frame()});
+}
+</script>
+</body>
+</html>
