@@ -43,6 +43,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 12px}dt{o
 .links{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:#23292f;color:var(--ink);text-decoration:none;font-weight:600}
 .links a.pri{background:var(--acc);color:#111}
 .hist{border-top:1px solid var(--line);padding-top:8px;margin-top:6px;font-size:13px}.hist div{padding:6px 0;border-bottom:1px solid var(--line)}
+.nolist{position:absolute;left:10px;right:10px;top:90px;bottom:90px;overflow:auto;pointer-events:auto;background:var(--glass);border-radius:12px;padding:12px}.nolist>b{display:block;font-size:16px}.nolist>span{display:block;font-size:13px;opacity:.8;margin-bottom:8px}.tag2{padding:9px 4px;border-top:1px solid var(--line);font-size:14px;cursor:pointer}.tag2 span{font-size:12px;opacity:.8}
 #map{position:fixed;inset:0;background:#0d0f11;display:none}#map canvas{width:100%;height:100%}
 #msg{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--glass);padding:12px 16px;border-radius:10px;display:none;text-align:center;max-width:86vw}
 .note{font-size:12px;opacity:.65;margin-top:12px}
@@ -57,6 +58,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 12px}dt{o
 <div id="top"><div id="strip"></div><div id="stat"><span id="gps">GPS: waiting</span><span id="hd">Heading: —</span><span id="cnt"></span></div></div>
 <div id="bar">
  <div id="rad"><span>Range</span><input id="r" type="range" min="0.25" max="5" step="0.25" value="1"><span id="rv">1 mi</span></div>
+ <button id="enc" type="button" hidden>Enable compass</button>
  <button id="mode" type="button">Map view</button>
 </div>
 <div id="msg"></div>
@@ -98,7 +100,8 @@ function frame(){requestAnimationFrame(frame);const now=performance.now();if(now
  if(st.mode==='map'){drawMap();return}
  const W=innerWidth,H=innerHeight,tags=$('#tags');let html='',L=0,Rr=0;const placed=[];
  strip(W);
- if(st.head==null){tags.innerHTML='';return}
+ $('#enc').hidden=!!st.compass||st.demo;
+ if(st.head==null){const dn=['N','NE','E','SE','S','SW','W','NW'];tags.innerHTML='<div class="nolist"><b>No compass heading yet</b><span>Tap Enable compass, or walk a few steps. Nearest wells:</span>'+st.near.slice(0,12).map(n=>{const d=D[n.ix];return '<div class="tag2" data-i="'+n.ix+'"><b>'+esc(d[2])+' #'+esc(d[3])+'</b> · '+fmt(n.m,2)+' mi '+dn[Math.round(n.b/45)%8]+'<br><span>'+esc(d[4])+' · '+esc(ipText(d))+'</span></div>'}).join('')+'</div>';return}
  for(const n of st.near.slice(0,40)){let rel=((n.b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2){rel<0?L++:Rr++;continue}
   const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);const horizon=H/2+(st.pitch)*(H/VFOV);let y=horizon-20-Math.min(1,n.m/st.R)*H*0.28;
   const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
@@ -107,7 +110,7 @@ function frame(){requestAnimationFrame(frame);const now=performance.now();if(now
  tags.innerHTML=html;$('#edgeL').hidden=!L;$('#edgeL').textContent='◀ '+L;$('#edgeR').hidden=!Rr;$('#edgeR').textContent=Rr+' ▶'}
 function strip(W){const s=$('#strip');if(st.head==null){s.innerHTML='';return}let h='';const dirs={0:'N',45:'NE',90:'E',135:'SE',180:'S',225:'SW',270:'W',315:'NW'};
  for(let a=0;a<360;a+=15){let rel=((a-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2+10)continue;const x=W/2+rel/(HFOV/2)*(W/2)-10;h+='<span style="left:'+x+'px;'+(dirs[a]?'color:#ff7a1a':'opacity:.6')+'">'+(dirs[a]||a)+'</span>'}
- s.innerHTML=h;$('#hd').textContent='Heading: '+Math.round(st.head)+'°'+(st.demo?' (demo)':'')}
+ s.innerHTML=h;$('#hd').textContent='Heading: '+Math.round(st.head)+'°'+(st.demo?' (demo)':st.headSrc==='GPS travel direction'?' (GPS)':'')}
 function drawMap(){const c=$('#mc'),W=c.width=innerWidth*devicePixelRatio,H=c.height=innerHeight*devicePixelRatio,x=c.getContext('2d');x.fillStyle='#0d0f11';x.fillRect(0,0,W,H);
  const cx=W/2,cy=H/2,rad=Math.min(W,H)*0.42;x.strokeStyle='#ffffff30';x.lineWidth=devicePixelRatio;for(let k=1;k<=4;k++){x.beginPath();x.arc(cx,cy,rad*k/4,0,7);x.stroke()}
  x.fillStyle='#fff';x.font=(12*devicePixelRatio)+'px system-ui';x.fillText(st.R+' mi',cx+4,cy-rad-4);x.fillText('N',cx-4,cy-rad-18*devicePixelRatio);
@@ -125,24 +128,25 @@ function show(ix){const d=D[ix];const n=st.near.find(o=>o.ix===ix);const all=(by
  (all.length>1?'<div class="hist"><b>All '+all.length+' completion reports on this API</b>'+all.map(a=>'<div>'+esc(a[9]||'')+' · '+esc(a[16]||'')+' · '+esc(a[8])+' · '+esc(ipText(a))+' · <a style="color:#ff7a1a" target="_blank" rel="noopener" href="https://webapps.rrc.texas.gov/CMPL/viewPdfReportFormAction.do?method='+(a[13]?'cmplG1FormPdf':'cmplW2FormPdf')+'&packetSummaryId='+encodeURIComponent(a[12])+'">form</a></div>').join('')+'</div>':'')+
  '<p class="note">For the RRC well records, search API '+esc(d[11])+' on the page that opens.</p>';
  $('#sheet').classList.add('on')}
-$('#tags').addEventListener('click',e=>{const t=e.target.closest('.tag');if(t)show(+t.dataset.i)});
+$('#tags').addEventListener('click',e=>{const t=e.target.closest('.tag,.tag2');if(t)show(+t.dataset.i)});
 $('#mc').addEventListener('click',e=>{const p=(window._mp||[]).map(m=>[Math.hypot(m[0]-e.clientX,m[1]-e.clientY),m[2]]).sort((a,b)=>a[0]-b[0])[0];if(p&&p[0]<24)show(p[1])});
 $('#close').addEventListener('click',()=>$('#sheet').classList.remove('on'));
 $('#r').addEventListener('input',e=>{st.R=+e.target.value;$('#rv').textContent=st.R+' mi';lastNear=0});
 $('#mode').addEventListener('click',()=>{st.mode=st.mode==='ar'?'map':'ar';$('#map').style.display=st.mode==='map'?'block':'none';$('#tags').style.display=st.mode==='map'?'none':'block';$('#mode').textContent=st.mode==='map'?'Camera view':'Map view'});
 function msg(t,ms=3500){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.display='none',ms)}
-async function startSensors(){
+function askMotion(){try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){return DeviceOrientationEvent.requestPermission().then(r=>{if(r!=='granted'){msg('Compass permission was denied. In iPhone Settings → Safari, turn on Motion & Orientation Access, then reload.',7000)}return r}).catch(e=>{msg('Tap “Enable compass” to allow motion access.',5000);return 'err'})}}catch(e){}return Promise.resolve('n/a')}
+async function startSensors(motionP){
  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('#cam').srcObject=s}catch(e){msg('Camera unavailable — showing tags without video. ('+e.name+')',5000)}
- if('geolocation' in navigator)navigator.geolocation.watchPosition(p=>{st.lat=p.coords.latitude;st.lon=p.coords.longitude;st.acc=p.coords.accuracy;$('#gps').textContent='GPS ±'+Math.round(st.acc)+' m';lastNear=0},e=>{$('#gps').textContent='GPS: '+e.message},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
- try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')msg('Motion permission denied — compass off.')}}catch(e){}
+ if('geolocation' in navigator)navigator.geolocation.watchPosition(p=>{st.lat=p.coords.latitude;st.lon=p.coords.longitude;st.acc=p.coords.accuracy;if(!st.compass&&p.coords.heading!=null&&!isNaN(p.coords.heading)&&(p.coords.speed||0)>0.7){st.head=p.coords.heading;st.headSrc='GPS travel direction'}$('#gps').textContent='GPS ±'+Math.round(st.acc)+' m';lastNear=0},e=>{$('#gps').textContent='GPS: '+e.message},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
  let gotAbs=false;
  const onOri=(e,abs)=>{let h=null;if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;else if((abs||e.absolute)&&e.alpha!=null)h=(360-e.alpha)%360;if(h==null)return;
-  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(h+so+360)%360;st.head=st.head==null?h:smooth(st.head,h);if(e.beta!=null)st.pitch=(e.beta-90)*0.9};
+  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(h+so+360)%360;st.compass=true;st.headSrc='compass';st.head=st.head==null?h:smooth(st.head,h);if(e.beta!=null)st.pitch=(e.beta-90)*0.9};
  addEventListener('deviceorientationabsolute',e=>{gotAbs=true;onOri(e,true)});
  addEventListener('deviceorientation',e=>{if(!gotAbs)onOri(e,false)});
  setTimeout(()=>{if(st.head==null)msg('No compass reading yet. Move the phone in a figure-8 to calibrate.',5000)},4000)}
 function smooth(a,b){let d=((b-a+540)%360)-180;return (a+d*0.25+360)%360}
-$('#go').addEventListener('click',async()=>{$('#start').remove();await startSensors();frame()});
+$('#go').addEventListener('click',()=>{const mp=askMotion();$('#start').remove();startSensors(mp);frame()});
+$('#enc').addEventListener('click',()=>{askMotion().then(()=>{if(st.head==null)msg('Still no compass. Move the phone in a figure-8, or walk a few steps so GPS can tell your direction.',6000)})});
 $('#demo').addEventListener('click',()=>{$('#start').remove();st.demo=true;const d=D[Math.floor(D.length/2)];st.lat=d[0]+0.004;st.lon=d[1]-0.006;st.head=110;$('#gps').textContent='Demo location';
  let drag=null;addEventListener('pointerdown',e=>{if(!e.target.closest('.tag,#bar,#sheet'))drag=e.clientX});addEventListener('pointermove',e=>{if(drag!=null){st.head=(st.head-(e.clientX-drag)*0.15+360)%360;drag=e.clientX}});addEventListener('pointerup',()=>drag=null);
  msg('Demo: drag sideways to turn.',3000);frame()});
