@@ -118,10 +118,10 @@ function frame(){requestAnimationFrame(frame);const now=performance.now();if(now
  const W=innerWidth,H=innerHeight,tags=$('#tags');let html='',L=0,Rr=0;const placed=[];
  strip(W);
  $('#enc').hidden=!!st.compass||st.demo;
- drawPaths(W,H,H/2+(st.pitch)*(H/VFOV));
+ drawPaths(W,H,H*0.45);
  if(st.head==null){const dn=['N','NE','E','SE','S','SW','W','NW'];tags.innerHTML='<div class="nolist"><b>No compass heading yet</b><span>Tap Enable compass, or walk a few steps. Nearest wells:</span>'+st.near.slice(0,12).map(n=>{const d=D[n.ix];return '<div class="tag2" data-i="'+n.ix+'"><b>'+esc(d[2])+' #'+esc(d[3])+'</b> · '+fmt(n.m,2)+' mi '+dn[Math.round(n.b/45)%8]+'<br><span>'+esc(d[4])+' · '+esc(ipText(d))+'</span></div>'}).join('')+'</div>';return}
  for(const n of st.near.slice(0,40)){let rel=((n.b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2){rel<0?L++:Rr++;continue}
-  const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);const horizon=H/2+(st.pitch)*(H/VFOV);let y=horizon-20-Math.min(1,n.m/st.R)*H*0.28;
+  const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);const horizon=H*0.45;let y=horizon-20-Math.min(1,n.m/st.R)*H*0.28;
   y=Math.max(178,Math.min(innerHeight-90,y));const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
   const sc=Math.max(.72,1-n.m/st.R*0.3);
   html+='<div class="tag'+(d[13]?' gas':'')+'" data-i="'+n.ix+'" style="left:'+x.toFixed(0)+'px;top:'+y.toFixed(0)+'px;transform:translate(-50%,-100%) scale('+sc.toFixed(2)+')"><b>'+esc(d[2])+' #'+esc(d[3])+'</b><span>'+esc(d[4])+'</span><i>'+esc(ipText(d))+'</i>'+(d[21]!=null?'<em>'+esc(pathText(d))+'</em>':'')+'<span>'+fmt(n.m,2)+' mi · '+esc(d[8])+'</span></div>'}
