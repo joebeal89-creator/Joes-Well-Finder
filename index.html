@@ -106,12 +106,13 @@ const DN16=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','
 function pathText(d){if(d[21]==null)return '';return (d[25]==='H'?'Lateral':'Directional')+' → '+DN16[Math.round(d[23]/22.5)%16]+' · '+fmt(Math.round(d[24]/100)*100)+' ft'}
 function drawPaths(W,H,horizon){const c=$('#pc'),r=devicePixelRatio;if(c.width!==W*r||c.height!==H*r){c.width=W*r;c.height=H*r}const x=c.getContext('2d');x.setTransform(r,0,0,r,0,0);x.clearRect(0,0,W,H);
  if(st.mode!=='ar'||st.head==null||st.lat==null)return;
- const proj=(la,lo)=>{const m=distMi(st.lat,st.lon,la,lo),b=bearing(st.lat,st.lon,la,lo);const rel=((b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2+15)return null;return [W/2+rel/(HFOV/2)*(W/2),horizon+12+(1-Math.min(1,m/(st.R*1.6)))*H*0.32]};
+ const proj=(la,lo)=>{const m=distMi(st.lat,st.lon,la,lo),b=bearing(st.lat,st.lon,la,lo);const rel=((b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2+15)return null;return [W/2+rel/(HFOV/2)*(W/2),yFor(m,H)+6]};
  x.lineCap='round';x.lineJoin='round';
  for(const n of st.near.slice(0,40)){const d=D[n.ix];if(d[21]==null)continue;const pts=[];for(let i=0;i<=24;i++){const t=i/24;const p=proj(d[0]+(d[21]-d[0])*t,d[1]+(d[22]-d[1])*t);pts.push(p)}
   const col=d[13]?'#4fc3f7':'#ff7a1a';x.strokeStyle='#000a';x.lineWidth=6;let on=false;x.beginPath();for(const p of pts){if(!p){on=false;continue}on?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]);on=true}x.stroke();
   x.strokeStyle=col;x.lineWidth=3;on=false;x.beginPath();for(const p of pts){if(!p){on=false;continue}on?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]);on=true}x.stroke();
   const s0=pts[0],e0=pts[24];if(s0){x.fillStyle='#fff';x.beginPath();x.arc(s0[0],s0[1],4,0,7);x.fill()}if(e0){x.fillStyle=col;x.beginPath();x.arc(e0[0],e0[1],6,0,7);x.fill();x.font='600 12px system-ui,sans-serif';const t='Bottom hole · '+fmt(Math.round(d[24]/100)*100)+' ft',w=x.measureText(t).width+10;x.fillStyle='#000c';x.fillRect(e0[0]-w/2,e0[1]+9,w,18);x.fillStyle=col;x.textAlign='center';x.textBaseline='middle';x.fillText(t,e0[0],e0[1]+18);x.textAlign='start'}}}
+function yFor(m,H){const lo=H-105,hi=Math.min(225,H*0.5);return lo-Math.min(1,m/st.R)*(lo-hi)}
 let lastNear=0;
 function frame(){requestAnimationFrame(frame);const now=performance.now();if(now-lastNear>1000){st.near=nearby();lastNear=now;$('#cnt').textContent=st.near.length+' wells in '+st.R+' mi'}
  if(st.mode==='map'){drawPaths(innerWidth,innerHeight,0);drawMap();return}
@@ -121,8 +122,7 @@ function frame(){requestAnimationFrame(frame);const now=performance.now();if(now
  drawPaths(W,H,H*0.45);
  if(st.head==null){const dn=['N','NE','E','SE','S','SW','W','NW'];tags.innerHTML='<div class="nolist"><b>No compass heading yet</b><span>Tap Enable compass, or walk a few steps. Nearest wells:</span>'+st.near.slice(0,12).map(n=>{const d=D[n.ix];return '<div class="tag2" data-i="'+n.ix+'"><b>'+esc(d[2])+' #'+esc(d[3])+'</b> · '+fmt(n.m,2)+' mi '+dn[Math.round(n.b/45)%8]+'<br><span>'+esc(d[4])+' · '+esc(ipText(d))+'</span></div>'}).join('')+'</div>';return}
  for(const n of st.near.slice(0,40)){let rel=((n.b-st.head+540)%360)-180;if(Math.abs(rel)>HFOV/2){rel<0?L++:Rr++;continue}
-  const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);const horizon=H*0.45;let y=horizon-20-Math.min(1,n.m/st.R)*H*0.28;
-  y=Math.max(178,Math.min(innerHeight-90,y));const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
+  const d=D[n.ix];const x=W/2+rel/(HFOV/2)*(W/2);let y=yFor(n.m,H);const w=190,h=58;for(const p of placed){if(Math.abs(p.x-x)<w*0.9&&Math.abs(p.y-y)<h)y=p.y-h-4}placed.push({x,y});
   const sc=Math.max(.72,1-n.m/st.R*0.3);
   html+='<div class="tag'+(d[13]?' gas':'')+'" data-i="'+n.ix+'" style="left:'+x.toFixed(0)+'px;top:'+y.toFixed(0)+'px;transform:translate(-50%,-100%) scale('+sc.toFixed(2)+')"><b>'+esc(d[2])+' #'+esc(d[3])+'</b><span>'+esc(d[4])+'</span><i>'+esc(ipText(d))+'</i>'+(d[21]!=null?'<em>'+esc(pathText(d))+'</em>':'')+'<span>'+fmt(n.m,2)+' mi · '+esc(d[8])+'</span></div>'}
  tags.innerHTML=html;$('#edgeL').hidden=!L;$('#edgeL').textContent='◀ '+L;$('#edgeR').hidden=!Rr;$('#edgeR').textContent=Rr+' ▶'}
